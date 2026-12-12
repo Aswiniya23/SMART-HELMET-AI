@@ -427,7 +427,7 @@ def load_ai_models():
 
 def run_yolo_detection():
 
-    video_file = BASE_DIR / "videos" / "road_video.mp4"
+    video_file = BASE_DIR / "videos" / "road_video_compressed.mp4"
 
     if not video_file.exists():
 
