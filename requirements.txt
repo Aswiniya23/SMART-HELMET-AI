@@ -7,3 +7,5 @@ pandas
 scikit-learn
 xgboost
 tensorflow
+streamlit-webrtc
+av

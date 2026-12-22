@@ -1,0 +1,4 @@
+__pycache__/
+*.py[cod]
+videos/detected_*.mp4
+videos/road_video.mp4

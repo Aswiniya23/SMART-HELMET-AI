@@ -1,102 +1,159 @@
-
-import subprocess
-import imageio_ffmpeg
-import cv2
-from ultralytics import YOLO
 import os
+import subprocess
+import uuid
+from pathlib import Path
+
+import cv2
+import imageio_ffmpeg
+from ultralytics import YOLO
 
 
-def detect_objects(video_path):
+BASE_DIR = Path(__file__).resolve().parent.parent
+VIDEO_DIR = BASE_DIR / "videos"
+MODEL_PATH = BASE_DIR / "yolo12n.pt"
 
-    print("Loading YOLOv12 model...")
+VIDEO_DIR.mkdir(exist_ok=True)
 
-    model = YOLO("yolo12n.pt")
+_model = None
 
-    cap = cv2.VideoCapture(video_path)
+
+def load_yolo_model():
+
+    global _model
+
+    if _model is None:
+
+        if not MODEL_PATH.exists():
+            raise FileNotFoundError(
+                f"YOLO model not found: {MODEL_PATH}"
+            )
+
+        _model = YOLO(str(MODEL_PATH))
+
+    return _model
+
+
+def detect_objects(video_path, progress_callback=None):
+
+    model = load_yolo_model()
+
+    video_path = Path(video_path)
+
+    if not video_path.exists():
+        raise FileNotFoundError("Input video not found.")
+
+    cap = cv2.VideoCapture(str(video_path))
 
     if not cap.isOpened():
-        raise ValueError("Unable to open road video")
+        raise ValueError("Unable to open input video.")
 
     fps = cap.get(cv2.CAP_PROP_FPS)
+
+    if not fps or fps <= 0:
+        fps = 25
+
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
-    os.makedirs("videos", exist_ok=True)
+    unique_id = uuid.uuid4().hex[:8]
 
-    output_path = "videos/detected_road.mp4"
+    raw_output = VIDEO_DIR / f"detected_{unique_id}_raw.mp4"
+
+    final_output = VIDEO_DIR / f"detected_{unique_id}.mp4"
 
     writer = cv2.VideoWriter(
-        output_path,
+        str(raw_output),
         cv2.VideoWriter_fourcc(*"mp4v"),
         fps,
         (width, height)
     )
 
     if not writer.isOpened():
+
         cap.release()
-        raise ValueError("Unable to create output video")
+
+        raise ValueError("Unable to create processed video.")
 
     detected_objects = set()
 
     frame_count = 0
 
-    print("Starting video detection...")
+    try:
 
-    while True:
+        while True:
 
-        ret, frame = cap.read()
+            ret, frame = cap.read()
 
-        if not ret:
-            break
+            if not ret:
+                break
 
-        results = model(frame, verbose=False)
+            results = model(frame, verbose=False)
 
-        for result in results:
+            for result in results:
 
-            for box in result.boxes:
+                for box in result.boxes:
 
-                class_id = int(box.cls[0])
-                object_name = model.names[class_id]
+                    class_id = int(box.cls[0])
 
-                detected_objects.add(object_name)
+                    object_name = model.names[class_id]
 
-            annotated_frame = result.plot()
+                    detected_objects.add(object_name)
 
-            writer.write(annotated_frame)
+                annotated_frame = result.plot()
 
-        frame_count += 1
+                writer.write(annotated_frame)
 
-        if frame_count % 50 == 0:
-            print(f"Processed {frame_count}/{total_frames} frames")
+            frame_count += 1
 
-    cap.release()
-    writer.release()
+            if progress_callback and total_frames > 0:
 
-    print("Video detection completed!")
+                progress_callback(
+                    min(frame_count / total_frames, 1.0)
+                )
 
-    # Get FFmpeg executable path
+    finally:
+
+        cap.release()
+
+        writer.release()
+
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-
-    # Convert video into browser-compatible MP4
-    converted_path = "videos/detected_road_playable.mp4"
 
     command = [
         ffmpeg_exe,
         "-y",
-        "-i", output_path,
-        "-vcodec", "libx264",
-        "-pix_fmt", "yuv420p",
-        "-acodec", "aac",
-        "-movflags", "+faststart",
-        converted_path
+        "-i",
+        str(raw_output),
+        "-vcodec",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-acodec",
+        "aac",
+        "-movflags",
+        "+faststart",
+        str(final_output)
     ]
 
-    print("Converting video for browser playback...")
+    try:
 
-    subprocess.run(command, check=True)
+        subprocess.run(
+            command,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE
+        )
 
-    print("Video conversion completed!")
+    except Exception:
 
-    return converted_path, detected_objects
+        if raw_output.exists():
+            raw_output.unlink()
+
+        raise
+
+    if raw_output.exists():
+        raw_output.unlink()
+
+    return str(final_output), detected_objects

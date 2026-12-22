@@ -5,6 +5,13 @@ import base64
 import textwrap
 from pathlib import Path
 
+import tempfile
+import cv2
+import av
+
+from ultralytics import YOLO
+from streamlit_webrtc import webrtc_streamer, WebRtcMode
+
 from modules.yolo_detection import detect_objects
 
 from modules.sensor_simulation import (
@@ -463,6 +470,53 @@ def run_yolo_detection():
 
         st.error(f"YOLO Detection Error: {e}")
 
+        # =====================================================
+# WEBCAM YOLO DETECTION
+# =====================================================
+
+@st.cache_resource
+def load_webcam_model():
+    return YOLO("yolo12n.pt")
+
+
+def webcam_detection(frame):
+
+    model = load_webcam_model()
+
+    image = frame.to_ndarray(format="bgr24")
+
+    results = model(image, verbose=False)
+
+    annotated_frame = results[0].plot()
+
+    return av.VideoFrame.from_ndarray(
+        annotated_frame,
+        format="bgr24"
+    )
+
+# =====================================================
+# WEBCAM YOLO DETECTION
+# =====================================================
+
+@st.cache_resource
+def load_webcam_model():
+    return YOLO("yolo12n.pt")
+
+
+def webcam_detection(frame):
+
+    model = load_webcam_model()
+
+    image = frame.to_ndarray(format="bgr24")
+
+    results = model(image, verbose=False)
+
+    annotated_frame = results[0].plot()
+
+    return av.VideoFrame.from_ndarray(
+        annotated_frame,
+        format="bgr24"
+    )
 
 # =====================================================
 # REUSABLE VIDEO DISPLAY
@@ -1464,6 +1518,10 @@ elif page == "Road Vision":
 
     st.write("")
 
+    # EXISTING ROAD VIDEO
+
+    st.markdown("### 🎬 Existing Road Video Detection")
+
     if st.button(
         "▶ Start Road Video Detection",
         key="road_vision_start"
@@ -1475,17 +1533,98 @@ elif page == "Road Vision":
 
         display_yolo_video()
 
-        st.success(
-            "Road Video Analysis Available"
-        )
+    st.divider()
 
-    else:
+    # UPLOAD VIDEO
 
-        st.info(
-            "Click Start Road Video Detection to begin analysis."
-        )
+    st.markdown("### 📁 Upload Your Own Road Video")
 
+    uploaded_video = st.file_uploader(
+        "Choose a video",
+        type=["mp4", "avi", "mov", "mkv"],
+        key="customer_road_video"
+    )
 
+    if uploaded_video is not None:
+
+        st.video(uploaded_video)
+
+        if st.button(
+            "▶ Start Uploaded Video Detection",
+            key="upload_video_detection"
+        ):
+
+            try:
+
+                with tempfile.NamedTemporaryFile(
+                    delete=False,
+                    suffix=Path(uploaded_video.name).suffix
+                ) as temp_file:
+
+                    temp_file.write(
+                        uploaded_video.getbuffer()
+                    )
+
+                    input_path = temp_file.name
+
+                with st.spinner(
+                    "YOLOv12 analysing uploaded video..."
+                ):
+
+                    output_path, detected_objects = detect_objects(
+                        input_path
+                    )
+
+                    st.session_state.yolo_video_path = str(
+                        Path(output_path).resolve()
+                    )
+
+                    st.session_state.yolo_detected_objects = sorted(
+                        list(detected_objects)
+                    )
+
+                    st.session_state.yolo_detection_done = True
+
+                st.success(
+                    "Uploaded Video Detection Completed!"
+                )
+
+            except Exception as e:
+
+                st.error(
+                    f"Uploaded Video Detection Error: {e}"
+                )
+
+        if st.session_state.yolo_detection_done:
+
+            display_yolo_video()
+
+    st.divider()
+
+    # WEBCAM DETECTION
+
+    st.markdown("### 📷 Live Webcam Detection")
+
+    st.info(
+        "Allow camera permission when your browser asks for access."
+    )
+
+    webrtc_streamer(
+        key="smart-helmet-webcam",
+        mode=WebRtcMode.SENDRECV,
+        video_frame_callback=webcam_detection,
+        media_stream_constraints={
+            "video": True,
+            "audio": False
+        },
+        async_processing=True
+    )
+
+    st.caption(
+        "Use the webcam Start/Stop control to turn camera detection ON or OFF."
+    )
+
+    
 # =====================================================
 # EMERGENCY CENTER PAGE
 # =====================================================
