@@ -4,15 +4,9 @@ import time
 import base64
 import textwrap
 from pathlib import Path
-
 import tempfile
-import cv2
-import av
-
-from ultralytics import YOLO
+import importlib.util
 from streamlit_webrtc import webrtc_streamer, WebRtcMode
-
-from modules.yolo_detection import detect_objects
 
 from modules.sensor_simulation import (
     get_sensor_data,
@@ -434,6 +428,8 @@ def load_ai_models():
 
 def run_yolo_detection():
 
+    from modules.yolo_detection import detect_objects
+
     video_file = BASE_DIR / "videos" / "road_video_compressed.mp4"
 
     if not video_file.exists():
@@ -469,17 +465,18 @@ def run_yolo_detection():
     except Exception as e:
 
         st.error(f"YOLO Detection Error: {e}")
-
-        # =====================================================
+  # =====================================================
 # WEBCAM YOLO DETECTION
 # =====================================================
 
 @st.cache_resource
 def load_webcam_model():
+    from ultralytics import YOLO
     return YOLO("yolo12n.pt")
 
 
 def webcam_detection(frame):
+    import av
 
     model = load_webcam_model()
 
@@ -493,31 +490,6 @@ def webcam_detection(frame):
         annotated_frame,
         format="bgr24"
     )
-
-# =====================================================
-# WEBCAM YOLO DETECTION
-# =====================================================
-
-@st.cache_resource
-def load_webcam_model():
-    return YOLO("yolo12n.pt")
-
-
-def webcam_detection(frame):
-
-    model = load_webcam_model()
-
-    image = frame.to_ndarray(format="bgr24")
-
-    results = model(image, verbose=False)
-
-    annotated_frame = results[0].plot()
-
-    return av.VideoFrame.from_ndarray(
-        annotated_frame,
-        format="bgr24"
-    )
-
 # =====================================================
 # REUSABLE VIDEO DISPLAY
 # =====================================================
@@ -1393,7 +1365,6 @@ if page == "Live Dashboard":
             "Wear Helmet and Connect Mobile to Activate Sensor Monitoring."
         )
 
-
 # =====================================================
 # AI ANALYSIS PAGE
 # =====================================================
@@ -1624,7 +1595,7 @@ elif page == "Road Vision":
         "Use the webcam Start/Stop control to turn camera detection ON or OFF."
     )
 
-    
+
 # =====================================================
 # EMERGENCY CENTER PAGE
 # =====================================================
