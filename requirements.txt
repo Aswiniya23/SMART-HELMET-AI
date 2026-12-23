@@ -9,3 +9,4 @@ xgboost
 tensorflow
 streamlit-webrtc
 av
+paho-mqtt>=2.1.0
