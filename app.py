@@ -7,6 +7,8 @@ from pathlib import Path
 import tempfile
 import importlib.util
 from streamlit_webrtc import webrtc_streamer, WebRtcMode
+from modules.scenario_simulation import SCENARIOS, get_scenario_data
+from modules.wokwi_mqtt import start_mqtt, get_latest_data, is_connected
 
 from modules.sensor_simulation import (
     get_sensor_data,
@@ -48,6 +50,9 @@ st.set_page_config(
 
 
 # =====================================================
+start_mqtt()
+
+
 # HTML RENDER FUNCTION
 # =====================================================
 
@@ -749,37 +754,31 @@ if page == "Live Dashboard":
         </div>
         """
     )
-
     if monitoring:
 
         sensor_mode = st.selectbox(
             "Select Simulation Mode",
-            ["Normal Mode", "Accident Mode"],
+            ["Normal Mode", "Accident Mode", "Wokwi Live Mode"] + SCENARIOS,
             key="simulation_mode"
         )
 
-        mode = (
-            "accident"
-            if sensor_mode == "Accident Mode"
-            else "normal"
-        )
+        if sensor_mode == "Normal Mode":
+            mode = "normal"
+        elif sensor_mode == "Accident Mode":
+            mode = "accident"
+        elif sensor_mode == "Wokwi Live Mode":
+            mode = "wokwi"
+        else:
+            mode = sensor_mode
 
         if st.session_state.last_sensor_mode != mode:
-
             st.session_state.sensor_sequence = []
-
             st.session_state.last_sensor_mode = mode
-
             st.session_state.high_alert_start = None
-
             st.session_state.rider_safe = False
-
             st.session_state.family_alert_time = None
-
             st.session_state["108_alert_sent"] = False
-
             st.session_state.rider_response = "No Response"
-
 
         # ==============================================
         # SENSOR DASHBOARD FRAGMENT
@@ -788,10 +787,33 @@ if page == "Live Dashboard":
         @st.fragment(run_every=2)
         def sensor_dashboard(mode):
 
-            sensor_data = get_sensor_data(mode)
+            if mode == "wokwi":
+                data = get_latest_data()
+
+                if data is None or time.time() - data["received_at"] > 10:
+                    st.warning("Waiting for Wokwi MQTT sensor data...")
+                    st.stop()
+
+                sensor_data = {
+                    "mpu6050": {
+                        "acceleration_x": data["acceleration_x"],
+                        "acceleration_y": data["acceleration_y"],
+                        "acceleration_z": data["acceleration_z"],
+                        "gyro_x": data["gyro_x"],
+                        "gyro_y": data["gyro_y"],
+                        "gyro_z": data["gyro_z"]
+                    },
+                    "mq3": data["mq3"]
+                }
+
+                st.success("WOKWI MQTT - LIVE SENSOR DATA RECEIVED")
+
+            elif mode in SCENARIOS:
+                sensor_data = get_scenario_data(mode)
+            else:
+                sensor_data = get_sensor_data(mode)
 
             mpu = sensor_data["mpu6050"]
-
             alcohol = sensor_data["mq3"]
 
             acceleration = math.sqrt(
@@ -807,9 +829,7 @@ if page == "Live Dashboard":
             )
 
             accident_status = detect_accident(mpu)
-
             severity = classify_severity(mpu)
-
 
             # ==========================================
             # MPU6050
@@ -819,31 +839,17 @@ if page == "Live Dashboard":
 
             col1, col2, col3 = st.columns(3)
 
-            col1.metric(
-                "Acceleration X",
-                mpu["acceleration_x"]
-            )
-
-            col2.metric(
-                "Acceleration Y",
-                mpu["acceleration_y"]
-            )
-
-            col3.metric(
-                "Acceleration Z",
-                mpu["acceleration_z"]
-            )
+            col1.metric("Acceleration X", mpu["acceleration_x"])
+            col2.metric("Acceleration Y", mpu["acceleration_y"])
+            col3.metric("Acceleration Z", mpu["acceleration_z"])
 
             col1, col2, col3 = st.columns(3)
 
             col1.metric("Gyroscope X", mpu["gyro_x"])
-
             col2.metric("Gyroscope Y", mpu["gyro_y"])
-
             col3.metric("Gyroscope Z", mpu["gyro_z"])
 
             st.divider()
-
 
             # ==========================================
             # MQ3 ALCOHOL SENSOR
@@ -860,31 +866,17 @@ if page == "Live Dashboard":
 
             col1, col2 = st.columns(2)
 
-            col1.metric(
-                "Alcohol Sensor Reading",
-                alcohol
-            )
-
-            col2.metric(
-                "Detection Threshold",
-                threshold
-            )
+            col1.metric("Alcohol Sensor Reading", alcohol)
+            col2.metric("Detection Threshold", threshold)
 
             if alcohol_status == "ALCOHOL DETECTED":
-
                 st.error("⚠️ Alcohol Detected")
-
             else:
-
                 st.success("✅ Alcohol Sensor Normal")
 
-            st.caption(
-                "Illustrative simulation threshold: 500"
-            )
+            st.caption("Illustrative simulation threshold: 500")
 
             st.divider()
-
-
             # ==========================================
             # ACCIDENT DETECTION
             # ==========================================
@@ -997,6 +989,8 @@ if page == "Live Dashboard":
                     prediction_sequence = list(
                         st.session_state.sensor_sequence
                     )
+
+                    
 
                     while len(prediction_sequence) < 10:
 
